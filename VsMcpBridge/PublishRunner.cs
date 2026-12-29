@@ -10,7 +10,7 @@ namespace VsMcpBridge;
 ///
 /// EnvDTE80 SolutionBuild2.PublishProject is accepted for SDK-style web projects and
 /// silently does nothing, so the publish goes through MSBuild with DeployOnBuild, which
-/// the Web SDK honours and which decrypts the password in the .pubxml.user by itself.
+/// the Web SDK honours and which decrypts the password in the .pubxml.user when IsGetPasswordEnabled is set.
 /// Other projects ignore DeployOnBuild and just build, so they are refused first.
 /// </summary>
 internal static class PublishRunner
@@ -143,7 +143,8 @@ internal static class PublishRunner
         return await RunMsBuildAsync(msbuildPath,
             [
                 projectPath, "-restore", "-nologo", "-v:minimal", "-nodeReuse:false",
-                configurationProperty, "-p:DeployOnBuild=true", $"-p:PublishProfile={EscapeMsBuildValue(profileName)}"
+                configurationProperty, "-p:DeployOnBuild=true", "-p:IsGetPasswordEnabled=true",
+                $"-p:PublishProfile={EscapeMsBuildValue(profileName)}"
             ],
             cancellationToken).ConfigureAwait(false);
     }

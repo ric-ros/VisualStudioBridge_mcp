@@ -420,7 +420,10 @@ public class VisualStudioTools
         var run = await PublishRunner.RunAsync(msbuild, facts.ProjectPath, profileName, usedConfiguration, cancellationToken);
 
         var output = run.Output;
-        var profileNotApplied = output.Contains("NETSDK1198", StringComparison.Ordinal);
+        // Referenced projects without the profile raise the same warning, so only this project's own line counts.
+        var profileNotApplied = output.Split('\n').Any(line =>
+            line.Contains("NETSDK1198", StringComparison.Ordinal) &&
+            line.Contains($"[{facts.ProjectPath}", StringComparison.OrdinalIgnoreCase));
         var succeeded = run.ExitCode == 0 && !profileNotApplied;
 
         var errors = output

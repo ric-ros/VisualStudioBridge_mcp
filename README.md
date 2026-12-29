@@ -145,6 +145,7 @@ Every tool accepts an optional `targetInstance`: a process ID, or part of the so
 | `vs_rebuild_solution` | Clean and rebuild. |
 | `vs_clean_solution` | Clean build output. |
 | `vs_get_build_state` | In progress, not started or done, plus the last failed-project count. |
+| `vs_publish_project` | DEPLOYS one SDK-style web or worker project with a publish profile (MSBuild DeployOnBuild); reports method, URL and the real outcome. Needs Visual Studio 2022 17.8 or later. |
 
 ### Diagnostics and output
 
@@ -178,7 +179,7 @@ Tools carry MCP annotations, so clients can tell them apart and ask before actin
 
 - **Read-only (11 tools):** listing, state, Error List, output, documents, command search.
 - **Changes IDE state:** builds, clean, open, save, debugger.
-- **Destructive:** `vs_execute_command`. It can run *any* IDE command, including ones that launch external programs. Allow it only for commands you asked for.
+- **Destructive:** `vs_execute_command`. It can run *any* IDE command, including ones that launch external programs. Allow it only for commands you asked for. `vs_publish_project` deploys to the profile's target; allow it only when you asked for a publish.
 
 ---
 

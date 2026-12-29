@@ -50,6 +50,8 @@ builder.Services
 
             Notes:
               - Visual Studio must be running with a solution open.
+              - vs_publish_project DEPLOYS the project to the profile's target; call it
+                only when the user asked for a publish or deploy.
               - Calls made while Visual Studio is mid-build can briefly fail with a busy
                 error; those are safe to retry.
               - vs_get_document_text reads the editor buffer, so it includes unsaved edits.

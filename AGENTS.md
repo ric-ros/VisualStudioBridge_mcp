@@ -13,6 +13,7 @@ Use the `vs_*` tools whenever the answer depends on **live IDE state**. The sign
 | The user asks about… | Use | Do **not** |
 |---|---|---|
 | Build / rebuild / clean the solution or a project | `vs_build_solution`, `vs_rebuild_solution`, `vs_build_project` | shell out to `dotnet build` / `msbuild` |
+| Publish / deploy a project with a profile | `vs_publish_project` | shell out to `dotnet publish` |
 | Compile errors, warnings, or "what's broken" | `vs_get_error_list` | guess from files, or rely on CLI output only |
 | Full build log / verbose output | `vs_get_output_pane` (`Build`) | re-run a build just to capture logs |
 | "What am I looking at?" / current file, caret, line | `vs_get_active_document` | ask the user |
@@ -112,7 +113,7 @@ It never silently picks a different solution — so if you get that error, re-re
 | Reading a file from disk to report "current" contents | Misses unsaved editor changes. Use `vs_get_document_text`. |
 | Retrying a "no solution open" result | It is not transient. Report it. |
 | Retrying a non-matching `targetInstance` | It will never match. Re-read `vs_list_instances`. |
-| Calling `vs_start_debugging` / `vs_save_all` / `vs_clean_solution` unprompted | These change the user's environment. Only when asked. |
+| Calling `vs_start_debugging` / `vs_save_all` / `vs_clean_solution` / `vs_publish_project` unprompted | These change the user's environment. Only when asked. |
 | Parsing `.sln`/`.slnx` to list projects | You will miss solution-folder nesting and conditional loads. Use `vs_list_projects`. |
 
 ---
@@ -127,6 +128,7 @@ It never silently picks a different solution — so if you get that error, re-re
 | `vs_build_solution` / `vs_rebuild_solution` / `vs_clean_solution` | Solution-level build/rebuild/clean. |
 | `vs_build_project` | Build one project by name. |
 | `vs_get_build_state` | In progress / not started / done, plus last failed-project count. |
+| `vs_publish_project` | DEPLOYS one project with a publish profile; reports method, URL and outcome. |
 | `vs_get_error_list` | Error List with per-level counts, file, line, column. |
 | `vs_list_output_panes` / `vs_get_output_pane` | Names of, and text from, Output panes. |
 | `vs_get_active_document` | Active file, language, saved state, caret position. |

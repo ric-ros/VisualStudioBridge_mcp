@@ -18,7 +18,7 @@
 		<ToolCommandName>vsmcpbridge</ToolCommandName>
 		<PackageType>McpServer</PackageType>
 		<PackageId>VsMcpBridge</PackageId>
-		<Version>1.0.0</Version>
+		<Version>1.1.0</Version>
 		<Authors>ric-ros</Authors>
 		<Description>MCP server that lets AI coding agents drive a running Visual Studio on Windows: build, read the real Error List, inspect solutions and open documents, through DTE COM automation. No VSIX required.</Description>
 		<PackageTags>mcp;modelcontextprotocol;mcp-server;visual-studio;dte;ai;agents;copilot;claude</PackageTags>

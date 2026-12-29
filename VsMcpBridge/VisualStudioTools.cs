@@ -38,7 +38,7 @@ public class VisualStudioTools
         "When omitted the instance with an open solution is used.";
 
     /// <summary>A waited-on build or rebuild can legitimately run far longer than the default COM timeout.</summary>
-    private static readonly TimeSpan BuildTimeout = TimeSpan.FromHours(2);
+    internal static readonly TimeSpan BuildTimeout = TimeSpan.FromHours(2);
 
     // ---------------------------------------------------------------- discovery
 
@@ -279,27 +279,7 @@ public class VisualStudioTools
             return "No solution is currently open in Visual Studio.";
         }
 
-        var projects = VsProjectWalker.Enumerate(dte.Solution);
-        var target = VsProjectWalker.Resolve(dte.Solution, projectName);
-
-        if (target == null)
-        {
-            // Name the closest candidates rather than just saying "not found".
-            var near = projects.Where(p =>
-                    p.Name.Contains(projectName, StringComparison.OrdinalIgnoreCase))
-                .Select(p => p.Name)
-                .Take(10)
-                .ToList();
-
-            var hint = near.Count > 0
-                ? $" Did you mean: {string.Join(", ", near)}?"
-                : string.Empty;
-
-            throw new McpException(
-                $"Project '{projectName}' was not found in the open solution " +
-                $"'{dte.Solution.FullName}' (which has {projects.Count} projects).{hint} " +
-                "Call vs_list_projects to see every project.");
-        }
+        var target = ResolveProjectOrThrow(dte, projectName);
 
         var build = dte.Solution.SolutionBuild;
         var active = Safe(() => build.ActiveConfiguration);
@@ -365,6 +345,145 @@ public class VisualStudioTools
 
         return JsonSerializer.Serialize(payload, Json);
     }, waitForCompletion ? BuildTimeout : null);
+
+    [McpServerTool(Destructive = true), Description("DEPLOYS one project to the target defined by its publish profile, by running MSBuild with DeployOnBuild. " +
+                                "Returns the publish method, URL and the real outcome. Only call this when the user asked for a publish or deploy - " +
+                                "it writes to the profile's target. The profile must exist under Properties/PublishProfiles next to the project. " +
+                                "Works only for SDK-style web and worker projects, with Visual Studio 2022 17.8 or later.")]
+    public static async Task<string> VsPublishProject(
+        [Description("Name, UniqueName or full path of the project (see vs_list_projects).")]
+        string projectName,
+        [Description("Name of the publish profile under Properties/PublishProfiles. Required.")]
+        string profileName,
+        [Description("Build configuration. Defaults to the profile's LastUsedBuildConfiguration, else Release.")]
+        string? configuration = null,
+        [Description(TargetInstanceDescription)]
+        string? targetInstance = null,
+        CancellationToken cancellationToken = default)
+    {
+        // Only the facts are collected on the COM thread; the MSBuild run happens below,
+        // off it, so the STA thread is not held for minutes.
+        var facts = Execute(() =>
+        {
+            var dte = VsInstanceLocator.GetDte(targetInstance);
+            if (dte.Solution == null || !dte.Solution.IsOpen)
+            {
+                return null;
+            }
+
+            var target = ResolveProjectOrThrow(dte, projectName);
+
+            if (Safe(() => dte.Solution.SolutionBuild.BuildState) == vsBuildState.vsBuildStateInProgress)
+            {
+                throw new McpException(
+                    "Visual Studio is mid-build. Wait for it to finish (vs_get_build_state) before publishing.");
+            }
+
+            // MSBuild reads the files on disk, so unsaved buffers would publish stale content.
+            var unsaved = new List<string>();
+            foreach (Document document in dte.Documents)
+            {
+                if (document != null && !Safe(() => document.Saved)) unsaved.Add(document.Name);
+            }
+
+            if (unsaved.Count > 0)
+            {
+                throw new McpException(
+                    $"These open documents have unsaved changes and MSBuild would publish the old files on disk: " +
+                    $"{string.Join(", ", unsaved)}. Save them (vs_save_all) first.");
+            }
+
+            return new PublishFacts(Safe(() => target.FullName), Safe(() => dte.FullName));
+        });
+
+        if (facts == null)
+        {
+            return "No solution is currently open in Visual Studio.";
+        }
+
+        if (facts.ProjectPath == null)
+        {
+            throw new McpException("The project's full path could not be read from Visual Studio.");
+        }
+
+        var profile = PublishRunner.ResolveProfile(facts.ProjectPath, profileName);
+        // The matched file name is the real profile name; the raw input only matched it.
+        profileName = Path.GetFileNameWithoutExtension(profile.FilePath);
+
+        var usedConfiguration = !string.IsNullOrWhiteSpace(configuration)
+            ? configuration
+            : !string.IsNullOrWhiteSpace(profile.LastUsedBuildConfiguration)
+                ? profile.LastUsedBuildConfiguration
+                : "Release";
+
+        var msbuild = PublishRunner.FindMsBuild(facts.DevenvPath);
+        var run = await PublishRunner.RunAsync(msbuild, facts.ProjectPath, profileName, usedConfiguration, cancellationToken);
+
+        var output = run.Output;
+        var profileNotApplied = output.Contains("NETSDK1198", StringComparison.Ordinal);
+        var succeeded = run.ExitCode == 0 && !profileNotApplied;
+
+        var errors = output
+            .Split('\n')
+            .Select(line => line.Trim())
+            .Where(line => line.Contains(": error ", StringComparison.Ordinal))
+            .Distinct()
+            .Take(20)
+            .ToList();
+
+        return JsonSerializer.Serialize(new
+        {
+            project = projectName,
+            profile = profileName,
+            configuration = usedConfiguration,
+            publishMethod = profile.WebPublishMethod,
+            publishUrl = profile.PublishUrl,
+            succeeded,
+            exitCode = run.ExitCode,
+            durationSeconds = Math.Round(run.Duration.TotalSeconds, 1),
+            errors,
+            outputTail = PublishRunner.Tail(output),
+            note = succeeded
+                ? null
+                : profileNotApplied
+                    ? "MSBuild warned NETSDK1198: the publish profile was not applied and nothing was deployed."
+                    : $"MSBuild exited with code {run.ExitCode}. Read errors and outputTail for the cause."
+        }, Json);
+    }
+
+    /// <summary>The non-COM facts vs_publish_project needs from the COM thread.</summary>
+    private sealed record PublishFacts(string? ProjectPath, string? DevenvPath);
+
+    /// <summary>
+    /// Resolves a project by name, unique name or full path, throwing the actionable
+    /// not-found error shared by every caller that takes a project name.
+    /// </summary>
+    private static Project ResolveProjectOrThrow(DTE2 dte, string projectName)
+    {
+        var projects = VsProjectWalker.Enumerate(dte.Solution);
+        var target = VsProjectWalker.Resolve(dte.Solution, projectName);
+
+        if (target == null)
+        {
+            // Name the closest candidates rather than just saying "not found".
+            var near = projects.Where(p =>
+                    p.Name.Contains(projectName, StringComparison.OrdinalIgnoreCase))
+                .Select(p => p.Name)
+                .Take(10)
+                .ToList();
+
+            var hint = near.Count > 0
+                ? $" Did you mean: {string.Join(", ", near)}?"
+                : string.Empty;
+
+            throw new McpException(
+                $"Project '{projectName}' was not found in the open solution " +
+                $"'{dte.Solution.FullName}' (which has {projects.Count} projects).{hint} " +
+                "Call vs_list_projects to see every project.");
+        }
+
+        return target;
+    }
 
     [McpServerTool(ReadOnly = true), Description("Get the current solution build state (in progress, not started, done) plus the last build's failed project count.")]
     public static string VsGetBuildState(
